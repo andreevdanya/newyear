@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Новогодний баттл</title>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:#f4f6ff;font:500 17px/1.45 Manrope,system-ui,sans-serif;text-align:center;background:radial-gradient(60% 45% at 12% 8%,#1fd1a040,transparent),radial-gradient(55% 45% at 90% 12%,#8b5cf650,transparent),radial-gradient(70% 50% at 50% 108%,#e1406640,transparent),#080b1a;background-attachment:fixed}
+.lights{display:flex;justify-content:space-around;border-top:1px solid #ffffff30}
+.lights i{width:7px;height:7px;margin-top:-4px;border-radius:50%;background:#ffd9a0;box-shadow:0 0 16px 4px #ffb85c99;animation:b 3s ease-in-out infinite}
+.lights i:nth-child(even){animation-delay:1.5s}@keyframes b{50%{opacity:.35}}
+.snow{position:fixed;top:-20px;pointer-events:none;opacity:.4;animation:f linear infinite}@keyframes f{to{transform:translateY(110vh) rotate(360deg)}}
+@media(prefers-reduced-motion){.snow{display:none}.lights i{animation:none}}
+main{position:relative;max-width:1100px;margin:auto;padding:28px 16px}
+h1,h2,h3,.big{font-family:Unbounded,Manrope,sans-serif;font-weight:700;letter-spacing:-.02em}
+h1{font-size:clamp(1.6em,5vw,2.8em);margin:8px 0 20px;background:linear-gradient(90deg,#fff,#ffd9a0);-webkit-background-clip:text;background-clip:text;color:transparent}
+h3{font-size:.85em;font-weight:500}.big{font-size:clamp(1.3em,3.5vw,2em)}
+.card,.invite{background:#ffffff0d;border:1px solid #ffffff1f;border-radius:28px;padding:24px;margin:16px 0;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}.card:empty{display:none}
+.card h3{margin:0;align-self:center;text-align:left;color:#b9c0e0}
+button,input{font:700 16px Manrope,system-ui,sans-serif;border-radius:14px;padding:13px 22px;margin:5px;border:1px solid #ffffff24;color:#fff}
+button{background:#ffffff14;cursor:pointer;transition:background .15s,transform .15s}button:hover{background:#ffffff2b;transform:translateY(-1px)}button:focus-visible,input:focus-visible{outline:2px solid #ffd9a0}
+.card button:first-of-type,main>button{background:#f4f6ff;color:#0b1024;border-color:transparent}
+input{background:#ffffff10;max-width:100%}input::placeholder{color:#aab1d0}
+.grid{display:grid;gap:10px}
+.card .grid button,.grid button{margin:0;min-height:64px;padding:6px;overflow-wrap:anywhere;font:500 18px Unbounded,sans-serif;color:#ffe2b8;background:#ffffff0f;border:1px solid #ffffff1c}.grid button:hover{background:#ffffff26}
+.card .grid button.used{opacity:.2}
+.grid.ticket{gap:6px;padding:10px;border-radius:20px;background:#ffffff0d}.card .ticket button,.ticket button{font:700 12px Manrope,sans-serif;color:#fff}.ticket button.on,.ticket button.on:hover{background:linear-gradient(135deg,#34d399,#0e9f6e);color:#04150f}
+.players{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:16px 0}
+.chip{display:flex;gap:10px;align-items:center;background:#ffffff0f;border:1px solid #34d39966;border-radius:99px;padding:10px 20px}
+.chip:before{content:"";width:9px;height:9px;border-radius:50%;background:#34d399;box-shadow:0 0 10px #34d399}
+.chip.off{opacity:.45;border-color:#ffffff24}.chip.off:before{background:#8b90a8;box-shadow:none}.chip small{color:#b9c0e0}
+#buzz,.card #buzz{width:240px;height:240px;border-radius:50%;border:0;font:700 2em Unbounded,sans-serif;color:#fff;background:linear-gradient(145deg,#ff6b81,#c81e4a);box-shadow:0 0 0 14px #ff6b8122,0 20px 60px #e1406688}#buzz:disabled{opacity:.25;box-shadow:none}
+img.pic{display:block;margin:14px auto;max-width:100%;max-height:40vh;border-radius:20px}
+#qr img,#qr canvas{margin:10px auto;border:12px solid #fff;border-radius:14px}
+
+.card .rounds button{background:#ffffff14;color:#fff;border-color:#ffffff24}.card .rounds button.sel{background:#f4f6ff;color:#0b1024}
+audio{max-width:100%;margin-top:8px}
+.help{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;background:#050716e6;overflow:auto}.help .card{max-width:560px;margin:auto;background:#151a35}
+</style></head><body><div class="lights" id="lights"></div><main id="app"></main>
+<script>
+const $=id=>document.getElementById(id),app=$('app'),room=new URLSearchParams(location.search).get('room');
+for(let i=0;i<(innerWidth<600?10:22);i++)$('lights').append(document.createElement('i'));
+for(let i=0;i<30;i++){const s=document.createElement('span');s.className='snow';s.textContent='❄';s.style.cssText=`left:${Math.random()*97}%;font-size:${8+Math.random()*16}px;animation-duration:${8+Math.random()*12}s;animation-delay:-${Math.random()*20}s`;document.body.append(s)}
+const el=(t,text,fn,cls)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;if(fn)e.onclick=fn;if(cls)e.className=cls;return e};
+const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const Q={
+'Традиции':'Что открывают под бой курантов?~Шампанское;Какой салат с горошком главный на столе?~Оливье;Сколько раз бьют куранты в полночь?~12;В каком месяце на Руси встречали Новый год до Петра I?~В сентябре;Где живёт российский Дед Мороз?~Великий Устюг',
+'Советское кино':'«Какая гадость эта ваша…» Что?~Заливная рыба;Кто поёт «Пять минут» в «Карнавальной ночи»?~Людмила Гурченко;Фамилия Нади из «Иронии судьбы»?~Шевелёва;В каком фильме звучит «Песенка о медведях»?~«Кавказская пленница»;Фамилия директора Дома культуры в «Карнавальной ночи»?~Огурцов',
+'Мультики':'Как зовут кота из Простоквашино?~Матроскин;Что потерял ослик Иа?~Хвост;Как зовут снеговика из «Холодного сердца»?~Олаф;Какие цветы искали в «Двенадцати месяцах»?~Подснежники;В каком мультсериале поют «Расскажи, Снегурочка»?~«Ну, погоди!»',
+'Эрудиция':'Сколько лучей у снежинки?~Шесть;Фрукт, символ советского Нового года?~Мандарин;Сколько виноградин едят испанцы под бой часов?~12;Где в Нью-Йорке спускают новогодний шар?~Таймс-сквер;Какое хвойное дерево наших лесов сбрасывает хвою на зиму?~Лиственница',
+'Покажи без слов':'Дед Мороз застрял в дымоходе~Засчитывает компания;Ёлка, которую наряжают~Засчитывает компания;Кот, уронивший ёлку~Засчитывает компания;Утро 1 января~Засчитывает компания;Президент поздравляет, а звук пропал~Засчитывает компания',
+'Угадай мелодию':'♪ABBA Happy New Year~ABBA — Happy New Year;♪Wham Last Christmas~Wham! — Last Christmas;♪Дискотека Авария Новогодняя~Дискотека Авария;♪Верка Сердючка Елки~Верка Сердючка;♪Руки Вверх Крошка моя~Руки Вверх — Крошка моя'};
+const R=[Q,{
+'Новый год в мире':'В какой стране под Новый год выбрасывают старую мебель из окон?~Италия;Что разбивают у дверей друзей в Дании?~Посуду;Сколько раз бьют в колокол японские храмы в новогоднюю ночь?~108;Как зовут финского Деда Мороза?~Йоулупукки;Какое островное государство с атоллом Киритимати встречает Новый год одним из первых?~Кирибати',
+'Животные':'Кто спит зимой в берлоге?~Медведь;Кто тянет сани Санты?~Северные олени;Кто меняет рыжую шубку на серую?~Белка;Какая птица выводит птенцов зимой?~Клёст;Какого цвета кожа у белого медведя?~Чёрная',
+'Сказки':'Что потеряла Золушка на балу?~Туфельку;Из чего фея сделала карету?~Из тыквы;Кто спасал Кая?~Герда;Чем волк ловил рыбу в проруби?~Хвостом;Кто написал «Снежную королеву»?~Андерсен',
+'Праздничный стол':'Какая рыба прячется «под шубой»?~Сельдь;Какой овощ делает винегрет красным?~Свёкла;Какой салат называют «русским» во многих странах?~Оливье;Родина мандарина?~Китай;Основа классического глинтвейна?~Красное вино',
+'Угадай мелодию':'♪ABBA Dancing Queen~ABBA — Dancing Queen;♪Queen We Will Rock You~Queen — We Will Rock You;♪Кино Группа крови~Кино — Группа крови;♪Michael Jackson Billie Jean~Michael Jackson — Billie Jean;♪Земфира Искала~Земфира — Искала'},{
+'Наука':'При скольких градусах Цельсия замерзает вода?~0;Ближайшая к Солнцу планета?~Меркурий;В скольких месяцах есть 28 число?~Во всех 12;В каком месяце самый короткий день в Северном полушарии?~В декабре;Из каких кристаллов состоит снег?~Из кристаллов льда',
+'География':'Самый холодный материк?~Антарктида;Столица Финляндии?~Хельсинки;Самое глубокое озеро мира?~Байкал;Самая большая по площади страна?~Россия;Самый большой остров мира?~Гренландия',
+'Загадки':'Зимой и летом одним цветом~Ёлка;Висит груша, нельзя скушать~Лампочка;Без рук, без ног, а ворота открывает~Ветер;Сидит дед, во сто шуб одет~Лук;Кто приходит, кто уходит, все её за ручку водят~Дверь',
+'Угадай мелодию':'♪Britney Spears Toxic~Britney Spears — Toxic;♪Modern Talking Cheri Cheri Lady~Modern Talking — Cheri Cheri Lady;♪Spice Girls Wannabe~Spice Girls — Wannabe;♪Иванушки Тополиный пух~Иванушки — Тополиный пух;♪a-ha Take On Me~a-ha — Take On Me'}];
+const L={
+'Новогодние':'ABBA Happy New Year;Wham Last Christmas;Mariah Carey All I Want for Christmas Is You;Bobby Helms Jingle Bell Rock;Dean Martin Let It Snow;Jose Feliciano Feliz Navidad;Frank Sinatra Jingle Bells;Brenda Lee Rockin Around the Christmas Tree;Michael Buble Holly Jolly Christmas;Ariana Grande Santa Tell Me;Дискотека Авария Новогодняя;Людмила Гурченко Пять минут;В лесу родилась ёлочка;Три белых коня;Верка Сердючка Елки;Маленькой ёлочке холодно зимой;Снег кружится;Потолок ледяной',
+'Хиты 90-х и 00-х':'Руки Вверх Крошка моя;Руки Вверх 18 мне уже;Иванушки International Тополиный пух;Наташа Королева Маленькая страна;Ласковый май Белые розы;Кино Группа крови;Земфира Искала;Мумий Тролль Утекай;Отпетые мошенники Люби меня люби;Блестящие Чао бамбино;Hi-Fi Седьмой лепесток;Валерий Меладзе Сэра;Филипп Киркоров Зайка моя;Дискотека Авария Если хочешь остаться;Жуки Батарейка;Сплин Выхода нет;Звери Районы кварталы;Тату Нас не догонят',
+'Зарубежные':'Queen Bohemian Rhapsody;Michael Jackson Billie Jean;ABBA Dancing Queen;Britney Spears Toxic;Backstreet Boys I Want It That Way;Eiffel 65 Blue;Spice Girls Wannabe;Haddaway What Is Love;Modern Talking Cheri Cheri Lady;a-ha Take On Me;Ricky Martin Livin la Vida Loca;Shakira Waka Waka;The Weeknd Blinding Lights;Adele Rolling in the Deep;Coldplay Viva la Vida;Eminem Without Me;Lady Gaga Poker Face;Daft Punk Get Lucky'};
+let n=0;const audio=new Audio();audio.controls=true;
+const files={};
+function jsonp(url,pick){return new Promise(res=>{const cb='it'+ ++n,sc=document.createElement('script');const done=u=>{clearTimeout(t);window[cb]=()=>{};sc.remove();res(u)};const t=setTimeout(()=>done(null),6000);window[cb]=d=>done(pick(d));sc.onerror=()=>done(null);sc.src=url+'&callback='+cb;document.body.append(sc)})}
+async function find(term){if(files[term])return files[term];const q=encodeURIComponent(term);
+ return await jsonp('https://api.deezer.com/search?limit=1&output=jsonp&q='+q,d=>d.data?.[0]?.preview)||jsonp('https://itunes.apple.com/search?media=music&entity=song&limit=1&term='+q,d=>d.results?.[0]?.previewUrl)}
+let stopAt=Infinity;audio.ontimeupdate=()=>{if(audio.currentTime>=stopAt){stopAt=Infinity;audio.pause()}};
+const state=el('p');
+audio.onplaying=()=>state.textContent='🔊 Музыка играет. Если не слышно, проверьте громкость и куда выведен звук.';
+audio.onpause=()=>state.textContent='⏸ Пауза';
+audio.onerror=()=>{if(audio.getAttribute('src'))state.textContent='Браузер не смог открыть эту песню. Нужен файл MP3.'};
+
+const play=u=>{state.textContent='Загружаю песню…';audio.src=u;stopAt=Infinity;audio.onloadedmetadata=()=>{if(u.startsWith('blob:')){const from=Math.max(0,Math.min(40,audio.duration-60));audio.currentTime=from;stopAt=from+60}};audio.play().catch(e=>state.textContent=e.name=='NotAllowedError'?'Браузер не дал включить звук. Нажмите ▶ на плеере.':'Не получилось включить песню ('+e.name+')')};
+const B=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+// link(): держит связь сразу со всеми серверами. Сообщение уходит на все подключённые, повторы отбрасываются по номеру
+function link(onUp,onFail){if(!window.mqtt)return onFail('Не загрузилась библиотека связи. Проверьте интернет или включите VPN.');
+ const subs=new Map(),seen=new Set();let handler=()=>{},up=false,closed=false,fail=null,lost=null;
+ const bar=t=>{let b=$('bar');if(!b){if(!t)return;b=el('div');b.id='bar';b.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:30;padding:10px;background:#8a1f35';document.body.append(b)}b.textContent=t;b.hidden=!t};
+ const sub=(c,topic)=>c.subscribe(topic,e=>{if(!e)subs.get(topic)?.()});
+ const clients=B.map(url=>{const c=mqtt.connect(url,{connectTimeout:8000,reconnectPeriod:3000,resubscribe:false});
+  c.on('connect',()=>{clearTimeout(fail);clearTimeout(lost);lost=null;bar('');for(const t of subs.keys())sub(c,t);if(!up){up=true;onUp(net)}});
+  c.on('message',(t,x)=>{const v=String(x),n=v.indexOf('|'),id=v.slice(0,n);if(n<0||seen.has(id))return;seen.add(id);if(seen.size>2000)seen.delete(seen.values().next().value);handler(t,v.slice(n+1))});
+  c.on('error',()=>{});
+  c.on('close',()=>{if(closed||!up||lost||clients.some(x=>x.connected))return;lost=setTimeout(()=>bar('Связь прервалась, переподключаюсь…'),2000)});
+  return c});
+ const net={
+  publish(topic,text){const v=Math.random().toString(36).slice(2,12)+'|'+text;clients.forEach(c=>{if(c.connected)c.publish(topic,v)})},
+  subscribe(topic,done){subs.set(topic,done);clients.forEach(c=>{if(c.connected)sub(c,topic)})},
+  on(_,f){handler=f},
+  end(){closed=true;clearTimeout(fail);clearTimeout(lost);bar('');clients.forEach(c=>c.end())}};
+ fail=setTimeout(()=>onFail('Пока не удаётся связаться с сервером. Продолжаю попытки. Можно попробовать другую сеть или VPN.'),15000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!closed)clients.forEach(c=>{if(!c.connected)c.reconnect()})});
+ return net}
+async function picture(title){try{const u='https://ru.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=1&prop=pageimages&pithumbsize=600&gsrsearch=';const d=await(await fetch(u+encodeURIComponent(title))).json();return Object.values(d.query.pages)[0].thumbnail.source}catch{return null}}
+for(const [i,list] of [[0,'Эйфелева башня;Панда;Колизей;Капибара;Мандарин'],[1,'Статуя Свободы;Пингвины;Тадж-Махал;Ананас;Жираф'],[2,'Пирамиды Гизы;Коала;Биг-Бен;Гранат (плод);Фламинго']])R[i]['Что на картинке?']=list.split(';').map(x=>'🖼'+x+'~'+x).join(';');
+const P=new URLSearchParams(location.search);
+const PIC={'Традиции':'Спасская башня;Новогодний стол;Московские куранты;Пётр I;Дед Мороз','Советское кино':'Эльдар Рязанов;Микрофон;Санкт-Петербург;Бурый медведь;Театральный занавес','Мультики':'Деревня;Домашний осёл;Снеговик;Зимний лес;Снегурочка','Эрудиция':'Снег;Новогодняя ёлка;Мадрид;Статуя Свободы;Тайга','Новый год в мире':'Окно;Дверь;Буддийский храм в Японии;Хельсинки;Атолл','Животные':'Берлога;Сани;Сосна;Гнездо;Белый медведь','Сказки':'Золушка;Карета;Снежная королева;Прорубь;Ханс Кристиан Андерсен','Праздничный стол':'Праздничный стол;Винегрет;Салат;Новогодние подарки;Пряности','Наука':'Термометр;Солнечная система;Календарь;Закат;Снежинка','География':'Айсберг;Финляндия;Озеро;Глобус;Остров'};
+const MORE={
+'Новогодние':'Kylie Minogue Santa Baby;Sia Snowman;Kelly Clarkson Underneath the Tree;Andy Williams Most Wonderful Time of the Year;Chris Rea Driving Home for Christmas;Shakin Stevens Merry Christmas Everyone;Slade Merry Xmas Everybody;John Lennon Happy Xmas;Paul McCartney Wonderful Christmastime;Bing Crosby White Christmas;Маленькая ёлочка;Новогодние игрушки;Песенка о медведях;Кабы не было зимы;Расскажи Снегурочка;Валерий Меладзе Новый год;Чайф Ой-йо;Звери До скорой встречи',
+'Хиты 90-х и 00-х':'Руки Вверх Студент;Иванушки International Тучи;Блестящие Там только там;Стрелки На вечеринке;Андрей Губин Зима-холода;Натали Ветер с моря дул;Татьяна Буланова Мой ненаглядный;Леонид Агутин Босоногий мальчик;Алсу Иногда;Дима Билан Невозможное возможно;Жанна Фриске Ла-ла-ла;Мумий Тролль Владивосток 2000;Би-2 Полковнику никто не пишет;ВИА Гра Попытка номер 5;Фабрика Про любовь;Корни С днем рождения Вика;Виа Гра Бриллианты;Сплин Орбит без сахара',
+'Зарубежные':'Queen We Will Rock You;Michael Jackson Beat It;ABBA Mamma Mia;Britney Spears Baby One More Time;Nirvana Smells Like Teen Spirit;Bon Jovi Its My Life;Europe The Final Countdown;Survivor Eye of the Tiger;Los del Rio Macarena;Las Ketchup Asereje;Aqua Barbie Girl;Rihanna Umbrella;Katy Perry Firework;Mark Ronson Uptown Funk;Ed Sheeran Shape of You;Luis Fonsi Despacito;Psy Gangnam Style;Dua Lipa Levitating'}
+Object.keys(MORE).forEach(k=>L[k]+=';'+MORE[k]);
+L['Советские хиты']='Алла Пугачева Миллион алых роз;Алла Пугачева Арлекино;София Ротару Лаванда;Юрий Антонов Крыша дома твоего;Земляне Трава у дома;Эдуард Хиль Потолок ледяной;Муслим Магомаев Королева красоты;Анна Герман Надежда;Валерий Леонтьев Светофор;Юрий Шатунов Седая ночь;Веселые ребята Как прекрасен этот мир;Самоцветы Мой адрес Советский Союз;Песняры Вологда;Эдита Пьеха Наш сосед;Лев Лещенко День Победы;Владимир Кузьмин Симона;Игорь Николаев Старая мельница;Аида Ведищева Песенка о медведях;Андрей Миронов Остров невезения;Юрий Никулин Песня про зайцев;Мираж Музыка нас связала;Комбинация American Boy;Форум Белая ночь;Машина времени Поворот';
+L['Из кино и мультфильмов']='Let It Go Frozen;Hakuna Matata Lion King;My Heart Will Go On Titanic;Ghostbusters Ray Parker;I Will Always Love You Whitney Houston;Eye of the Tiger Survivor;Pharrell Williams Happy;Gangstas Paradise Coolio;Men in Black Will Smith;Pirates of the Caribbean theme;Harry Potter Hedwigs Theme;Star Wars main theme;Бременские музыканты Ничего на свете лучше нету;Чунга-Чанга;Улыбка из мультфильма Крошка Енот;Голубой вагон;Песенка мамонтенка;Антошка;Пусть бегут неуклюже;Облака белогривые лошадки;Остров невезения;Песенка про зайцев;Кабы не было зимы;Крылатые качели';
+L['Танцевальные хиты']='Daft Punk One More Time;David Guetta Titanium;Avicii Wake Me Up;LMFAO Party Rock Anthem;Black Eyed Peas I Gotta Feeling;Pitbull Give Me Everything;Jennifer Lopez On the Floor;Alexandra Stan Mr Saxobeat;Edward Maya Stereo Love;O-Zone Dragostea Din Tei;Modjo Lady;Bomfunk MCs Freestyler;Vengaboys Boom Boom Boom;Corona Rhythm of the Night;2 Unlimited Get Ready;Snap Rhythm Is a Dancer;Culture Beat Mr Vain;La Bouche Be My Lover;Dr Alban Its My Life;Ace of Base All That She Wants;Gala Freed From Desire;Calvin Harris Summer;Ava Max Sweet but Psycho;Little Big Uno';
+const EXTRA={
+'Новогодние':'Ella Fitzgerald Sleigh Ride;Nat King Cole Christmas Song;Elvis Presley Blue Christmas;Gene Autry Rudolph the Red Nosed Reindeer;Wizzard I Wish It Could Be Christmas;Band Aid Do They Know Its Christmas;Coldplay Christmas Lights;Justin Bieber Mistletoe;Leona Lewis One More Sleep;Meghan Trainor Holidays;Perry Como Holiday for Home;Boney M Marys Boy Child;Елка Около тебя;Николай Басков Шарманка;Сергей Лазарев Снег в океане',
+'Хиты 90-х и 00-х':'Руки Вверх Он тебя целует;Мираж Новый герой;Андрей Губин Мальчик бродяга;Иванушки International Кукла;Отпетые мошенники Девушки бывают разные;Дискотека Авария Небо;Звери Все что тебя касается;Максим Знаешь ли ты;Серебро Song 1;Винтаж Одиночество любви;Город 312 Останусь;Нюша Выбирать чудо;Пропаганда Мелом;Лицей Осень;Гости из будущего Беги от меня',
+'Зарубежные':'Madonna Like a Prayer;Whitney Houston I Wanna Dance with Somebody;Cyndi Lauper Girls Just Want to Have Fun;Wham Wake Me Up Before You Go Go;Scorpions Wind of Change;Roxette The Look;Linkin Park Numb;Oasis Wonderwall;Shakira Hips Dont Lie;Beyonce Crazy in Love;Bruno Mars Uptown Funk;Maroon 5 Sugar;Billie Eilish Bad Guy;Harry Styles As It Was;Miley Cyrus Flowers',
+'Советские хиты':'Алла Пугачева Айсберг;София Ротару Хуторянка;Юрий Антонов Летящей походкой;Эдуард Хиль Зима;Муслим Магомаев Свадьба;Анна Герман Эхо любви;Валерий Леонтьев Дельтаплан;Ласковый май Розовый вечер;Веселые ребята Не волнуйтесь тетя;Самоцветы Увезу тебя я в тундру;Песняры Косил Ясь конюшину;Лев Лещенко Соловьиная роща;Кино Звезда по имени Солнце;Юрий Антонов Море;Машина времени За тех кто в море;Яак Йоала Лаванда;Михаил Боярский Зеленоглазое такси;Владимир Высоцкий Кони привередливые;Алла Пугачева Паромщик;Земляне Каскадеры;Цветы Мы желаем счастья вам;Секрет Привет;Браво Желтые ботинки;Альянс На заре',
+'Из кино и мультфильмов':'Circle of Life Lion King;Under the Sea Little Mermaid;Can You Feel the Love Tonight;A Whole New World Aladdin;Into the Unknown Frozen 2;How Far Ill Go Moana;Shallow A Star Is Born;Skyfall Adele;City of Stars La La Land;Mission Impossible theme;Pink Panther theme;James Bond theme;Indiana Jones theme;Михаил Боярский Песня мушкетеров;Бременские музыканты Серенада трубадура;Андрей Миронов Бриллиантовая рука;Людмила Гурченко Пять минут;Прекрасное далеко;Крылья ноги хвосты Песенка друзей;Песенка крокодила Гены;Маленькая страна;От улыбки;В траве сидел кузнечик;Трус не играет в хоккей',
+'Танцевальные хиты':'David Guetta When Love Takes Over;Avicii Levels;Swedish House Mafia Dont You Worry Child;Martin Garrix Animals;Major Lazer Lean On;Clean Bandit Rockabye;Kungs This Girl;Robin Schulz Sugar;Lykke Li I Follow Rivers;Inna Hot;Akcent Kylie;Fragma Tocas Miracle;ATC Around the World;Lou Bega Mambo No 5;Scooter How Much Is the Fish;Sonique It Feels So Good;Darude Sandstorm;Benny Benassi Satisfaction;Bob Sinclar Love Generation;Rihanna We Found Love;Kesha Tik Tok;Flo Rida Low;Taio Cruz Dynamite;Sean Paul Temperature'};
+Object.keys(EXTRA).forEach(k=>L[k]=[...new Set((L[k]+';'+EXTRA[k]).split(';'))].join(';'));
+const PARTY=['croc','tf','near'];
+const TF='В Испании под бой курантов едят 12 виноградин~1~Виноград;Пётр I перенёс Новый год на 1 января~1~Пётр I;У обычной снежинки восемь лучей~0~Снежинка;Белые медведи живут в Антарктиде~0~Белый медведь;В Австралии Новый год встречают летом~1~Сидней;Салат оливье придумали в Москве~1~Оливье (салат);Пингвины живут на Северном полюсе~0~Пингвины;Фильм «Один дома» вышел в 1990 году~1~Рождественская ёлка;Мандарин — это овощ~0~Мандарин;Лиственница сбрасывает хвою на зиму~1~Лиственница;Земной год длится ровно 365 суток~0~Земля;Горячая вода всегда замерзает быстрее холодной~0~Лёд;Жирафы спят только лёжа~0~Жираф;Прообраз Санта-Клауса — святой Николай~1~Санта-Клаус;У осьминога три сердца~1~Осьминоги;Новогодний шар в Нью-Йорке спускают на Таймс-сквер~1~Нью-Йорк;Летом Эйфелева башня становится немного выше~1~Эйфелева башня;Мёд при правильном хранении почти не портится~1~Мёд;Банан с точки зрения ботаники — ягода~1~Банан;Клубника с точки зрения ботаники — настоящая ягода~0~Клубника;Солнце — это звезда~1~Солнце;Страусы от страха прячут голову в песок~0~Страус;Все летучие мыши слепые~0~Рукокрылые;Самая большая планета Солнечной системы — Юпитер~1~Солнечная система;Под белой шерстью у белого медведя чёрная кожа~1~Арктика;Китайскую стену легко увидеть с Луны невооружённым глазом~0~Великая Китайская стена;У улиток есть зубы~1~Улитки;Пчёлы всю зиму спят, как медведи~0~Пчёлы;Антарктида — самая большая пустыня на Земле~1~Антарктида;Байкал — самое глубокое озеро мира~1~Байкал;Столица Австралии — Сидней~0~Австралия;Самки северных оленей тоже носят рога~1~Северный олень;У жирафа столько же шейных позвонков, сколько у человека~1~Саванна;В Японии под Новый год колокол бьёт 108 раз~1~Колокол;Кенгуру легко пятится назад~0~Кенгуру;Дельфины — это рыбы~0~Дельфины';
+const NEAR='В каком году вышла «Карнавальная ночь»?~1956~Театральный занавес;Сколько клавиш у обычного пианино?~88~Фортепиано;Сколько костей у взрослого человека?~206~Скелет человека;Сколько минут в сутках?~1440~Часы;Сколько земных суток длится год на Марсе?~687~Марс;Глубина Байкала в метрах?~1642~Байкал;Высота Эвереста в метрах?~8849~Эверест;В каком году Гагарин полетел в космос?~1961~Гагарин, Юрий Алексеевич;Высота Эйфелевой башни в метрах?~330~Эйфелева башня;Сколько карт в полной колоде без джокеров?~52~Игральные карты;В каком году вышел фильм «Один дома»?~1990~Рождественская ёлка;Сколько дней в високосном году?~366~Календарь;В каком году представили первый iPhone?~2007~Смартфон;Сколько клеток на шахматной доске?~64~Шахматы;Сколько букв в русском алфавите?~33~Букварь;Сколько стран в Евросоюзе?~27~Брюссель;В каком году вышел первый фильм о Гарри Поттере?~2001~Замок;Скорость света в километрах в секунду?~299792~Свет;Среднее расстояние до Луны в километрах?~384400~Луна;Высота башни Биг-Бен в метрах?~96~Биг-Бен;В каком году основан Санкт-Петербург?~1703~Санкт-Петербург;Сколько хромосом в обычной клетке человека?~46~ДНК;Сколько минут длится футбольный матч без добавленного времени?~90~Футбольный мяч;В каком году человек впервые ступил на Луну?~1969~Аполлон (космическая программа);Сколько зубов у взрослой кошки?~30~Кошка;Сколько часов в неделе?~168~Песочные часы;В каком году затонул «Титаник»?~1912~Атлантический океан;Сколько примерно земных лет длится год на Юпитере?~12~Юпитер';
+const CROC='Снеговик;Дед Мороз;Ёлочная гирлянда;Оливье;Фейерверк;Санки;Пингвин;Мандарин;Снежки;Коньки;Бенгальский огонь;Подарок;Куранты;Шампанское;Олень;Лыжник;Холодец;Хоровод;Сосулька;Метель;Кот на ёлке;Пылесос;Жираф;Парикмахер;Рыбалка;Робот;Штопор;Будильник;Обезьяна;Фотограф';
+if(P.get('host'))remote();else if(room)player();else menu();
+if(room&&!P.get('host'))try{const nm=sessionStorage.nm;if(nm){document.querySelector('input').value=nm;document.querySelector('main button').click()}}catch{}
+
+function menu(){
+ app.replaceChildren(el('h1','Новогодний баттл'),el('p','Во что играем?'),el('button','Своя игра',()=>host('quiz')),el('h2','Ещё игры'),el('button','Крокодил',()=>host('croc')),el('button','Правда или ложь',()=>host('tf')),el('button','Кто ближе?',()=>host('near')),el('h2','Музлото'),...Object.keys(L).map(k=>el('button',k,()=>host('loto',k))),el('p','Или свои песни: выберите от 16 аудиофайлов'),picker());
+}
+function picker(){const i=el('input');i.type='file';i.accept='audio/*';i.multiple=true;i.onchange=()=>{const k=[...i.files].map(f=>{const t=f.name.replace(/\.[^.]+$/,'');files[t]=URL.createObjectURL(f);return t});const u=[...new Set(k)];if(u.length<16)return alert('Нужно минимум 16 разных файлов');L.own=u.join(';');host('loto','own')};return i}
+const HELP={quiz:['Ведущий выбирает тему и стоимость вопроса.','Кто первым нажал «Жми!», тот отвечает вслух.','Ведущий ставит «Верно» или «Неверно»: очки прибавляются или вычитаются.','Чтобы видеть ответы одному, подключите «Пульт ведущего» до гостей.'],
+loto:['У каждого на телефоне свой билет из 16 песен.','Ведущий нажимает «Следующая песня», гости отмечают то, что услышали.','Собрали строку или всю карточку — жмите кнопку под билетом.'],
+croc:['Игроки показывают по очереди, слово видно только на телефоне показывающего.','На показ 60 секунд, говорить и издавать звуки нельзя.','Ведущий нажимает имя угадавшего: по 100 очков ему и показывающему.'],
+tf:['На экране утверждение, все отвечают с телефонов: «Правда» или «Ложь».','Когда все ответили, ведущий нажимает «Показать ответ».','За верный ответ 100 очков.'],
+near:['На экране вопрос с числом, каждый вводит свой вариант.','Ведущий нажимает «Показать ответ».','100 очков получает тот, кто ближе всех.']};
+function help(mode){const back=el('div',null,null,'help'),box=el('div',null,null,'card');box.append(el('h2','Как играть'),...HELP[mode].map(t=>el('p',t)),el('button','Понятно',()=>back.remove()));back.append(box);document.body.append(back)}
+const ROOM=String(100000+Math.random()*900000|0),KEY=Math.random().toString(36).slice(2,10);let PULT=null;
+function host(mode,set){
+ const code=ROOM,players={},used=new Set(),called=[];
+ const songs=mode=='loto'?L[set].split(';'):[],queue=shuffle(songs);
+ let r=0;
+ let cur=null,first=null,locked=new Set(),shown=false,msg='',busy=false,end=false;
+ const top=el('p','Создаём комнату для телефонов…'),qr=el('div'),view=el('div'),list=el('div');qr.id='qr';const invite=el('div',null,null,'invite'),toggle=el('button','Показать QR для гостей',()=>{invite.hidden=!invite.hidden;toggle.textContent=invite.hidden?'Показать QR для гостей':'Спрятать QR'});toggle.hidden=true;invite.append(top,qr);
+ const hide=()=>{if(toggle.hidden){toggle.hidden=false;invite.hidden=true}};view.className='card';list.className='players';
+ app.replaceChildren(el('button','🏠 Главное меню',exit),el('h1','Новогодний баттл'),invite,el('button','Как играть',()=>help(mode)),toggle,view,audio,state,list);
+ window.onbeforeunload=()=>true;
+ let net=null,pult=PULT,dead=false;const answers={},key=KEY,pbox=el('div');
+ const send=(p,d)=>net?.publish('nyb/'+code+'/p/'+p.n,JSON.stringify(d)),all=d=>Object.values(players).forEach(p=>send(p,d));
+ link(m=>{net=m;m.subscribe('nyb/'+code+'/h');m.on('message',(t,x)=>{try{got(JSON.parse(x))}catch{}});
+  const url=location.href.split(/[?#]/)[0]+'?room='+code;
+  if(/(^|\.)(htmlpreview\.github\.io|githubusercontent\.com|github\.com)$/.test(location.hostname)){top.textContent='Откройте игру по адресу GitHub Pages (вида имя.github.io/репозиторий), иначе телефоны не подключатся.';return}
+  if(!location.protocol.startsWith('http')){top.textContent='Файл открыт с компьютера: телефоны не подключатся. Загрузите его на Netlify и откройте ссылку.';return}
+  top.textContent='Наведите камеру на код или откройте: '+url;if(window.QRCode)new QRCode(qr,{text:url,width:190,height:190});
+  if(mode=='quiz'){const b=el('button','Пульт ведущего (подключите до гостей)',()=>{const box=el('div');box.style.cssText='background:#fff;padding:10px;display:inline-block';pbox.replaceChildren(el('p','Отсканируйте только своим телефоном'),box);new QRCode(box,{text:url+'&host='+key,width:160,height:160})});pbox.append(b);invite.append(pbox)}},e=>top.textContent=e);
+ function got(d){
+  if(d.key){if(d.key!==key)return;pult??=d.dev;PULT=pult;if(d.dev!==pult)return;pbox.replaceChildren(el('p','✅ Пульт ведущего подключён'));
+   if(cur){if(d.cmd=='show')return reveal();if(d.cmd=='back')return back();if(first&&d.cmd=='ok')return judge(true);if(first&&d.cmd=='no')return judge(false)}
+   return draw()}
+  const name=String(d.name);if(players[name])players[name].seen=Date.now();if(d.ping){if(players[name])return drawList();d.join=1}
+  if(d.join){const p=players[name]??={score:0,card:shuffle(songs).slice(0,16),n:name,seen:Date.now()};send(p,{mode,card:p.card,ui:PARTY.includes(mode)?ui(name):null,open:!!cur&&!first&&!locked.has(name)})}
+  const p=players[name];if(!p)return;
+  if(d.ans){answers[name]=String(d.ans).slice(0,100)}
+  if(d.buzz&&cur&&!first&&!locked.has(name)){first=name;audio.pause();all({open:false})}
+  if(d.claim){const ok=i=>d.claim.includes(i)&&called.includes(p.card[i]);
+   const line=[0,4,8,12].some(r=>[0,1,2,3].every(k=>ok(r+k))),full=p.card.every((x,i)=>ok(i));
+   msg=name+(full?': вся карточка! 🎉':line?': собрана строка! 🎉':': пока не сходится');send(p,{note:msg})}
+  draw()}
+ function back(){cur=null;first=null;audio.pause();all({open:false});draw()}
+ function judge(ok){players[first].score+=ok?cur.v:-cur.v;if(ok)shown=true;else locked.add(first);first=null;if(!ok&&!shown)Object.entries(players).forEach(([k,p])=>send(p,{open:!locked.has(k)}));draw()}
+ async function ask(q,a,v,hint){hide();cur={q,a,v};for(const k in answers)delete answers[k];first=null;shown=false;locked=new Set();audio.pause();audio.removeAttribute('src');
+  if(q[0]=='♪'){cur.q='🎵 Что играет?';const me=cur;draw();const u=await find(q.slice(1));if(cur!=me)return;if(u)play(u);else cur.q='Мелодия не загрузилась, вернитесь к таблице';}
+  const me=cur;if(q[0]=='🖼'){cur.q='Что на картинке?';draw();const u=await picture(q.slice(2));if(cur!=me)return;if(u)cur.img=u;else cur.q='Картинка не загрузилась, вернитесь к таблице'}
+  all({open:true});draw();if(hint){const u=await picture(hint);if(u&&cur==me&&!shown){me.img=u;draw()}}}
+ async function reveal(){shown=true;all({open:false});const me=cur;draw();if(!/^[\d]/.test(me.a)&&q0(me)){const u=await picture(me.a.replace(/[«»]/g,''));if(u&&cur==me){me.img=u;draw()}}}
+ const q0=c=>c.q!='Что на картинке?'&&!c.q.startsWith('🎵')&&c.a!='Засчитывает компания';
+ async function next(){if(busy)return;hide();busy=true;audio.pause();let u,s;msg='Ищу песню…';draw();let miss=0;while(!u&&miss<3&&queue.length){s=queue.pop();u=await find(s);if(dead)return;if(!u)miss++}msg=u?'':'Музыка не загружается. Проверьте интернет или выберите свои файлы.';if(u){called.push(s);play(u)}busy=false;draw()}
+ function draw(){
+  view.replaceChildren();audio.hidden=false;
+  if(PARTY.includes(mode))party();
+  else if(mode=='loto')view.append(el('button','Следующая песня',next),el('p','Песен в игре: '+songs.length+'. Сыграно: '+called.length+'. В каждом билете 16 случайных.'),el('h2',msg));
+  else if(end){view.append(el('h2','Итоги вечера'));Object.entries(players).sort((a,b)=>b[1].score-a[1].score).forEach(([k,p],i)=>view.append(el('p',(['🥇','🥈','🥉'][i]||'🎁')+' '+k+': '+p.score,null,'big')));view.append(el('button','Назад',()=>{end=false;draw()}))}
+  else if(!cur){const g=el('div',null,null,'grid');g.style.gridTemplateColumns='minmax(90px,2fr) repeat(5,1fr)';
+   const rounds=el('div',null,null,'rounds');rounds.append(...R.map((x,k)=>el('button','Раунд '+(k+1),()=>{r=k;draw()},k==r?'sel':'')));view.append(rounds);
+   Object.entries(R[r]).forEach(([t,str],i)=>{g.append(el('h3',t));str.split(';').forEach((x,j)=>{const [q,a]=x.split('~'),id=r+'-'+i+'-'+j,v=(j+1)*100*(r+1);g.append(el('button',v,()=>{used.add(id);ask(q,a,v,PIC[t]?.split(';')[j])},used.has(id)?'used':''))})});
+   view.append(g,el('button','Подвести итоги',()=>{end=true;draw()}))}
+  else{view.append(el('p',cur.q,null,'big'));if(cur.img){const im=el('img',null,null,'pic');im.src=cur.img;view.append(im)}
+   if(!pult||shown)Object.entries(answers).forEach(([k,v])=>view.append(el('p','💬 '+k+': '+v)));if(shown)view.append(el('p','Ответ: '+cur.a,null,'big'));
+   if(first)view.append(el('h2','Отвечает: '+first),el('button','Верно',()=>judge(true)),el('button','Неверно',()=>judge(false)),el('br'));
+   view.append(el('button','Показать ответ',reveal),el('button','К таблице',back))}
+  if(pult)net?.publish('nyb/'+code+'/r/'+key+'/'+pult,JSON.stringify(cur?{q:cur.q,a:cur.a,first,ans:answers[first]||'',shown}:{}));
+  audio.hidden=audio.hidden||PARTY.includes(mode)||(mode=='quiz'&&!audio.getAttribute('src'));
+  drawList();
+ }
+ const deck=shuffle((mode=='tf'?TF:mode=='near'?NEAR:mode=='croc'?CROC:'').split(';'));let item=null,turn=-1,who='',done=false,step=0,clock=null,left=0,result='';
+ const ui=n=>!item||done?{t:'wait',id:step}:mode=='croc'?(n==who?{t:'word',w:item[0],id:step}:{t:'wait',id:step}):{t:mode,q:item[0],id:step};
+ const tell=()=>Object.entries(players).forEach(([n,p])=>send(p,{ui:ui(n)}));
+ function round(){const k=Object.keys(players);if(!k.length||!deck.length){result=k.length?'Задания закончились':'Сначала подключите игроков';return draw()}
+  hide();item=deck.pop().split('~');step++;done=false;result='';for(const n in answers)delete answers[n];clearInterval(clock);
+  if(mode=='croc'){who=k[++turn%k.length];left=60;clock=setInterval(()=>{const t=$('timer');if(left>0)left--;if(t)t.textContent=left?left+' с':'Время вышло'},1000)}
+  tell();draw();const it=item;if(it[2])picture(it[2]).then(u=>{if(u&&it==item){it.img=u;draw()}})}
+ function finish(winners){winners.forEach(n=>players[n].score+=100);done=true;clearInterval(clock);result=winners.length?'+100: '+winners.join(', '):'Без очков';tell();draw()}
+ function check(){const a=Object.entries(answers).filter(([n])=>players[n]);
+  if(mode=='tf')return finish(a.filter(([,v])=>v==item[1]).map(([n])=>n));
+  const d=v=>Math.abs(parseFloat(v.replace(',','.'))-item[1]),ok=a.filter(([,v])=>!isNaN(d(v))),best=Math.min(...ok.map(([,v])=>d(v)));finish(ok.filter(([,v])=>d(v)==best).map(([n])=>n))}
+ function party(){
+  view.append(el('h2',{croc:'Крокодил',tf:'Правда или ложь',near:'Кто ближе?'}[mode]));
+  if(item){
+   if(mode=='croc'){view.append(el('p','Показывает: '+who+'. Слово у него на телефоне.',null,'big'));
+    if(!done){const t=el('p',left?left+' с':'Время вышло',null,'big');t.id='timer';view.append(t,el('p','Кто угадал?'),...Object.keys(players).filter(n=>n!=who).map(n=>el('button',n,()=>finish([who,n]))),el('button','Никто',()=>finish([])))}
+    else view.append(el('p','Слово: '+item[0]))}
+   else{view.append(el('p',item[0],null,'big'));if(item.img){const im=el('img',null,null,'pic');im.src=item.img;view.append(im)}
+    if(!done)view.append(el('p','Ответили: '+(Object.keys(answers).join(', ')||'пока никто')),el('button','Показать ответ',check));
+    else{view.append(el('p','Ответ: '+(mode=='tf'?(item[1]=='1'?'Правда':'Ложь'):item[1]),null,'big'));Object.entries(answers).forEach(([n,v])=>view.append(el('p',n+': '+(mode=='tf'?(v=='1'?'Правда':'Ложь'):v))))}}}
+  view.append(el('h3',result));if(!item||done)view.append(el('button',item?'Дальше':'Начать',round));
+ }
+ function drawList(){list.replaceChildren();if(end)return;const k=Object.entries(players);
+  if(!k.length)return list.append(el('p','Пока никто не подключился'));
+  k.forEach(([name,p])=>{const on=Date.now()-p.seen<12000,c=el('div',null,null,'chip'+(on?'':' off'));c.append(el('b',name),el('small',on?'в сети':'не в сети'));if(mode!='loto')c.append(el('small','Очки: '+p.score));list.append(c)})}
+ const beat=setInterval(drawList,4000);
+ function exit(){if(!confirm('Выйти в меню? Очки этой игры обнулятся.'))return;dead=true;cur=item=null;all({reset:1});net?.end();clearInterval(beat);clearInterval(clock);audio.pause();audio.removeAttribute('src');state.textContent='';window.onbeforeunload=null;menu()}
+ draw();
+}
+function remote(){
+ const dev=Math.random().toString(36).slice(2,10),key=P.get('host'),status=el('p','Подключаемся…'),box=el('div');
+ app.replaceChildren(el('h2','Пульт ведущего'),status,box);
+ link(m=>{const send=cmd=>m.publish('nyb/'+room+'/h',JSON.stringify({key,dev,cmd}));
+  m.subscribe('nyb/'+room+'/r/'+key+'/'+dev,()=>send('hi'));
+  m.on('message',(t,x)=>{const d=JSON.parse(x);status.textContent='Пульт подключён';box.replaceChildren();
+   if(!d.q)return box.append(el('p','Откройте вопрос на большом экране'));
+   box.append(el('p',d.q),el('p','Ответ: '+d.a,null,'big'));
+   if(d.first)box.append(el('h2','Отвечает: '+d.first),el('p',d.ans),el('button','Верно',()=>send('ok')),el('button','Неверно',()=>send('no')),el('br'));
+   box.append(el('button','Показать ответ всем',()=>send('show')),el('button','К таблице',()=>send('back')))})},e=>status.textContent=e);
+}
+function player(){
+ let marks=new Set(),started=false,seen=null;const game=el('div');
+ function show(u,send){if(u.id===seen)return;seen=u.id;game.replaceChildren();
+  const answer=v=>{send({ans:String(v)});game.replaceChildren(el('p','Ответ принят. Смотрите на общий экран.'))};
+  if(u.t=='wait')return game.append(el('p','Смотрите на общий экран'));
+  if(u.t=='word')return game.append(el('p','Покажите без слов:'),el('h2',u.w));
+  game.append(el('p',u.q,null,'big'));
+  if(u.t=='tf')return game.append(el('button','Правда',()=>answer(1)),el('button','Ложь',()=>answer(0)));
+  const i=el('input');i.inputMode='numeric';i.placeholder='Ваше число';game.append(i,el('button','Ответить',()=>{if(i.value.trim())answer(i.value.trim())}))}
+ const name=el('input');name.placeholder='Ваше имя';
+ app.replaceChildren(el('h1','Новогодний баттл'),name,el('button','Войти',()=>{
+  const me=name.value.trim().replace(/[\/+#]/g,'').slice(0,20);if(!me)return;
+  const status=el('p','Подключаемся…'),box=el('div');app.replaceChildren(el('h2',me),status,box);
+  link(m=>{
+   const send=d=>m.publish('nyb/'+room+'/h',JSON.stringify({...d,name:me}));
+   const wait=setTimeout(()=>status.textContent='Ждём, пока ведущий откроет игру…',8000);
+   setInterval(()=>send({ping:1}),4000);status.textContent='Связь есть, ищем комнату…';
+   m.subscribe('nyb/'+room+'/p/'+me,()=>send({join:1}));
+   m.on('message',(t,x)=>{const d=JSON.parse(x);clearTimeout(wait);
+    if(d.reset){try{sessionStorage.nm=me}catch{}return location.reload()}
+    if(d.note){status.textContent=d.note;return}
+    if(!started){started=true;status.textContent='Вы в игре';box.append(game);
+     if(d.mode=='quiz'){const b=el('button','Жми!',()=>{send({buzz:1});b.disabled=true});b.id='buzz';const i=el('input');i.placeholder='Ваш ответ';box.append(b,el('br'),i,el('button','Отправить ответ',()=>{if(i.value.trim()){send({ans:i.value.trim()});i.value='';status.textContent='Ответ отправлен'}}))}
+     if(d.mode=='loto'){const g=el('div',null,null,'grid ticket');g.style.gridTemplateColumns='repeat(4,1fr)';
+      d.card.forEach((song,k)=>{const b=el('button',song,()=>{marks.has(k)?marks.delete(k):marks.add(k);b.classList.toggle('on')});g.append(b)});
+      box.append(g,el('button','У меня строка / вся карточка!',()=>send({claim:[...marks]})))}}
+    if(d.ui)show(d.ui,send);
+    const b=$('buzz');if(b&&'open' in d)b.disabled=!d.open;
+   })},e=>status.textContent=e);
+ }));
+}
+</script></body></html>
